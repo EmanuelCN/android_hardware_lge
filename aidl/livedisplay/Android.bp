@@ -58,6 +58,9 @@ cc_binary {
     })+ select(soong_config_variable("livedisplay_lge", "enable_ce"), {
         "false": [],
         default: ["vendor.lineage.livedisplay-service.lge-ce.xml"],
+    }) + select(soong_config_variable("livedisplay_lge", "enable_dm"), {
+        "false": [],
+        default: ["vendor.lineage.livedisplay-service.lge-dm.xml"],
     }),
     cflags: select(soong_config_variable("livedisplay_lge", "enable_se"), {
         "true": ["-DENABLE_SE=true"],
@@ -65,6 +68,9 @@ cc_binary {
     }) + select(soong_config_variable("livedisplay_lge", "enable_ce"), {
         "false": ["-DENABLE_CE=false"],
         default: ["-DENABLE_CE=true"],
+    }) + select(soong_config_variable("livedisplay_lge", "enable_dm"), {
+        "false": ["-DENABLE_DM=false"],
+        default: ["-DENABLE_DM=true"],
     }),
     init_rc: ["vendor.lineage.livedisplay-service.lge.rc"],
     defaults: ["livedisplay_lge_defaults"],
