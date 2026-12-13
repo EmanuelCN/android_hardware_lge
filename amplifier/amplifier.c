@@ -171,6 +171,14 @@ static int lge_amplifier_set_feedback(amplifier_device_t* device, void* adev, ui
 #endif  // SUPPORT_EXT_AMPLIFIER
 
 #ifdef SUPPORT_HIFI_QUAD_DAC
+static void set_ess_bypass(lge_amplifier_device_t* lge_amplifier, int bypass) {
+    struct mixer_ctl* ctl;
+
+    if (!lge_amplifier->adev || !lge_amplifier->adev->mixer) return;
+    ctl = mixer_get_ctl_by_name(lge_amplifier->adev->mixer, "Es9218 Bypass");
+    if (ctl) mixer_ctl_set_value(ctl, 0, bypass);
+}
+
 static int lge_amplifier_set_output_devices(struct amplifier_device* device, uint32_t devices) {
     lge_amplifier_device_t* lge_amplifier = (lge_amplifier_device_t*)device;
     bool want_to_enable_hifi_dac = property_get_bool("persist.vendor.audio.hifi.enabled", false);
@@ -186,6 +194,13 @@ static int lge_amplifier_set_output_devices(struct amplifier_device* device, uin
         ALOGD("%s: not a Hi-Fi DAC scenario.", __func__);
         return 0;
     }
+
+    /*
+     * The ES9218 driver switches to Hi-Fi on every headphone plug-in, so the
+     * bypass has to be re-sent on each WCD headphone routing. Write it
+     * directly: audio_route skips a value it has already sent once.
+     */
+    if (!want_to_enable_hifi_dac) set_ess_bypass(lge_amplifier, 1);
 
     /*
      * The flag above is only set when the switch originates from our own
@@ -204,6 +219,7 @@ static int lge_amplifier_set_output_devices(struct amplifier_device* device, uin
         platform_set_snd_device_backend(SND_DEVICE_OUT_HEADPHONES, HIFI_DAC_BACKEND,
                                         HIFI_DAC_INTERFACE);
         audio_route_apply_and_update_path(lge_amplifier->adev->audio_route, ESS_HIFI_MODE_MIXER_PATH);
+        set_ess_bypass(lge_amplifier, 0);  // the path may be skipped as cached
         lge_amplifier->hifi_dac_enabled = true;
     }
     // In all other cases, go back to normal state
@@ -253,8 +269,14 @@ static int lge_amplifier_set_parameters(struct amplifier_device* device, struct 
     // Add parameters to enable/disable the Hi-Fi Quad DAC feature
     err = str_parms_get_str(parms, "hifi_dac", value, sizeof(value));
     if (err >= 0) {
+        /*
+         * Compare with the persisted request, not hifi_dac_enabled: that only
+         * tracks what was routed since the HAL started, so after a reboot with
+         * the DAC on, "off" was rejected until headphones had played.
+         */
+        bool requested = property_get_bool("persist.vendor.audio.hifi.enabled", false);
         if (!strncmp(value, "on", 2)) {
-            if (lge_amplifier->hifi_dac_enabled) {
+            if (requested) {
                 ALOGD("%s: already enabled!", __func__);
                 ret = -EINVAL;
                 goto done;
@@ -262,7 +284,7 @@ static int lge_amplifier_set_parameters(struct amplifier_device* device, struct 
             ALOGD("%s: enabling Hi-Fi Quad DAC.", __func__);
             property_set("persist.vendor.audio.hifi.enabled", "true");
         } else if (!strncmp(value, "off", 3)) {
-            if (!lge_amplifier->hifi_dac_enabled) {
+            if (!requested) {
                 ALOGD("%s: already disabled!", __func__);
                 ret = -EINVAL;
                 goto done;
