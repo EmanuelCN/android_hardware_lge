@@ -14,6 +14,9 @@ import lge_ims_carrierconfig as t
 
 IMS_CONF = '''<?xml version="1.0" encoding="UTF-8"?>
 <profiles version="8">
+  <ims_gpri mccmnc="99901" gid="4D56FF" date="1" revision="2">
+    <volte_roaming_volte_in_roaming>true</volte_roaming_volte_in_roaming>
+  </ims_gpri>
   <ims_gpri mccmnc="99901" spn="Mvno &amp; Co" date="1" revision="2">
     <volte_enabled_disabled_service_enabled_ims_voice_service>false</volte_enabled_disabled_service_enabled_ims_voice_service>
   </ims_gpri>
@@ -25,6 +28,9 @@ IMS_CONF = '''<?xml version="1.0" encoding="UTF-8"?>
     <volte_supp_service_domain_setting>ps</volte_supp_service_domain_setting>
     <volte_conference_conference_factory_uri>sip:conf@x.org</volte_conference_conference_factory_uri>
     <volte_sip_timer_t1>2</volte_sip_timer_t1>
+  </ims_gpri>
+  <ims_gpri mccmnc="99901" imsi="99901x5" date="1" revision="2">
+    <volte_sms_over_ip_sms_over_ims>true</volte_sms_over_ip_sms_over_ims>
   </ims_gpri>
   <ims_gpri mccmnc="310999" date="1" revision="2">
     <volte_sip_timer_t1>2</volte_sip_timer_t1>
@@ -63,10 +69,13 @@ class Test(unittest.TestCase):
     def test_mapping_and_order(self):
         t.main(['--vendor-xml', self.vendor, os.path.join(self.dir.name, 'OP')])
         blocks = self.blocks()
-        # profile without mapped keys is dropped; plain block precedes its MVNO block
+        # profile without mapped keys is dropped; plain block first, then the
+        # MVNO blocks in reverse LG order so LG's first match is applied last
         self.assertEqual([b[0] for b in blocks],
                          [{'mcc': '999', 'mnc': '01'},
-                          {'mcc': '999', 'mnc': '01', 'spn': 'Mvno & Co'}])
+                          {'mcc': '999', 'mnc': '01', 'imsi': '99901.5.*'},
+                          {'mcc': '999', 'mnc': '01', 'spn': 'Mvno & Co'},
+                          {'mcc': '999', 'mnc': '01', 'gid1': '4D56FF'}])
         self.assertEqual(blocks[0][1], {
             'carrier_volte_available_bool': 'true',
             'imsvoice.carrier_volte_roaming_available_bool': 'false',
@@ -75,7 +84,9 @@ class Test(unittest.TestCase):
             'carrier_supports_ss_over_ut_bool': 'true',
             'imsvoice.conference_factory_uri_string': 'sip:conf@x.org',
         })
-        self.assertEqual(blocks[1][1], {'carrier_volte_available_bool': 'false'})
+        self.assertEqual(blocks[1][1], {'imssms.sms_over_ims_supported_bool': 'true'})
+        self.assertEqual(blocks[2][1], {'carrier_volte_available_bool': 'false'})
+        self.assertEqual(blocks[3][1], {'imsvoice.carrier_volte_roaming_available_bool': 'true'})
 
     def test_regenerate_is_idempotent(self):
         t.main(['--vendor-xml', self.vendor, self.conf])
@@ -91,10 +102,12 @@ class Test(unittest.TestCase):
                                      '<volte_roaming_volte_in_roaming>true'))
         with self.assertRaises(ValueError):
             t.collect([self.conf, other])
-        with open(other, 'w') as f:
-            f.write(IMS_CONF.replace('>csfb<', '>maybe<'))
-        with self.assertRaises(ValueError):
-            t.collect([other])
+        for bad in (('>csfb<', '>maybe<'), ('imsi="99901x5"', 'imsi="99901*"'),
+                    ('gid="4D56FF"', 'gid="COOP"')):
+            with open(other, 'w') as f:
+                f.write(IMS_CONF.replace(*bad))
+            with self.assertRaises(ValueError):
+                t.collect([other])
 
 
 if __name__ == '__main__':

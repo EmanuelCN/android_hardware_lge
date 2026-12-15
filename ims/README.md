@@ -61,9 +61,18 @@ hardware/lge/ims/carrierconfig/lge_ims_carrierconfig.py \
 
 The tool maps LG's VoLTE enablement, VoLTE roaming, SMS over IMS, emergency
 domain, USSD and SS domain, conference support and conference factory URI.
-It keeps LG's MCC/MNC + SPN (MVNO) matching. It stops on conflicting
-duplicate profiles. VT and VoWiFi keys are not mapped, because those paths
-are not integrated.
+It keeps LG's MVNO matching: `gid` becomes a `gid1` filter, `spn` stays
+`spn`, and an `imsi` prefix pattern (`x` = any digit) becomes an anchored
+`imsi` regex. LG picks the first matching profile, while CarrierConfig
+applies every match in order, so MVNO blocks are written in reverse LG order
+after the plain MCC/MNC block. The tool stops on conflicting duplicate
+profiles. VT and VoWiFi keys are not mapped, because those paths are not
+integrated.
+
+The OP partition survives a custom ROM install (`/dev/block/by-name/OP_a`),
+so a device's own region data can be read back from it. vendor.xml overrides
+the AOSP carrier files, so LG data dated before a carrier's VoLTE launch
+can turn VoLTE off where AOSP turns it on. Check this when importing.
 
 Tests: `python3 -m unittest discover -s hardware/lge/ims/carrierconfig`
 

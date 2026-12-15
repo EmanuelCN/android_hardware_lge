@@ -6,14 +6,18 @@
 """Translate LG stock IMS carrier profiles into AOSP CarrierConfig entries.
 
 LG firmware keeps per-carrier IMS policy in the operator (OP) partition,
-<OP>/<region>/config/ims_conf.xml, as <ims_gpri mccmnc=".." [spn=".."]>
+<OP>/<region>/config/ims_conf.xml, as <ims_gpri mccmnc=".." [gid|spn|imsi]>
 profiles that LG's own IMS client reads. On AOSP the same decisions are made
 by CarrierConfig, so this tool maps the policy keys that have an AOSP
 equivalent and writes them between markers in a CarrierConfig vendor.xml.
 
-LG matches a profile on MCC/MNC plus an optional SPN (MVNOs); the SPN profile
-wins. CarrierConfig applies every matching block in file order, so plain
-MCC/MNC blocks are written before their SPN-qualified variants.
+LG (GPRICfgXMLLoader) takes the first profile, in file order, whose MCC/MNC
+matches and whose gid/spn equal the SIM's MVNO identity (case-insensitive)
+and whose imsi prefix pattern ('x' = any digit) matches. CarrierConfig instead
+applies every matching block in file order, so the plain MCC/MNC block is
+written first and the qualified (MVNO) blocks after it in reverse LG order:
+the block LG would pick is applied last and wins. gid maps to gid1 (exact,
+case-insensitive in both) and the imsi pattern to an anchored regex.
 
 usage: lge_ims_carrierconfig.py --vendor-xml vendor.xml OP_DIR_OR_IMS_CONF...
 """
@@ -66,8 +70,24 @@ def find_ims_conf(path):
     return sorted(found)
 
 
+def _gid(v):
+    int(v, 16)  # ValueError if not hex
+    return v
+
+
+def _imsi(v):
+    if not v or any(c not in '0123456789xX' for c in v):
+        raise ValueError('bad imsi pattern %r' % v)
+    # LG: prefix match, 'x' matches anything; AOSP: Matcher.matches() on the IMSI
+    return ''.join('.' if c in 'xX' else c for c in v) + '.*'
+
+
+# LG profile attribute -> (CarrierConfig filter attribute, converter)
+QUALIFIERS = [('gid', 'gid1', _gid), ('spn', 'spn', str), ('imsi', 'imsi', _imsi)]
+
+
 def parse_profiles(path):
-    """Yield ((mccmnc, spn), {cc_key: value}, source) for one ims_conf.xml."""
+    """Yield ((mccmnc, ((filter, value), ...)), {cc_key: value}, source) for one ims_conf.xml."""
     root = ET.parse(path).getroot()
     for p in root.iter('ims_gpri'):
         mccmnc = p.get('mccmnc', '')
@@ -80,34 +100,37 @@ def parse_profiles(path):
                 continue
             v = conv(text.strip())
             if v is None:
-                raise ValueError('%s: %s/%s: unknown value %r for %s'
-                                 % (path, mccmnc, p.get('spn'), text, lg_key))
+                raise ValueError('%s: %s %s: unknown value %r for %s'
+                                 % (path, mccmnc, dict(p.attrib), text, lg_key))
             values[cc_key] = v
         src = '%s rev %s %s' % (path, p.get('revision', '?'), p.get('date', '?'))
-        yield (mccmnc, p.get('spn')), values, src
+        qual = tuple((cc, conv(p.get(lg))) for lg, cc, conv in QUALIFIERS if p.get(lg) is not None)
+        yield (mccmnc, qual), values, src
 
 
 def collect(paths):
+    """Map key -> (values, source, first-seen index)."""
     profiles = {}
     for path in paths:
         for key, values, src in parse_profiles(path):
             if key in profiles and profiles[key][0] != values:
-                raise ValueError('conflicting profiles for %s/%s:\n  %s\n  %s'
-                                 % (key[0], key[1], profiles[key][1], src))
-            profiles.setdefault(key, (values, src))
+                raise ValueError('conflicting profiles for %s %s:\n  %s\n  %s'
+                                 % (key[0], dict(key[1]), profiles[key][1], src))
+            profiles.setdefault(key, (values, src, len(profiles)))
     return profiles
 
 
 def render(profiles, indent='    '):
     out = [indent + BEGIN]
-    # Plain MCC/MNC before its SPN variants so the MVNO block overrides it.
-    for (mccmnc, spn) in sorted(profiles, key=lambda k: (k[0], k[1] is not None, k[1] or '')):
-        values, _ = profiles[(mccmnc, spn)]
+    # Plain MCC/MNC first, then its MVNO blocks in reverse LG order (see module doc).
+    for key in sorted(profiles, key=lambda k: (k[0], bool(k[1]), -profiles[k][2])):
+        mccmnc, qual = key
+        values = profiles[key][0]
         if not values:
             continue
         attrs = 'mcc="%s" mnc="%s"' % (mccmnc[:3], mccmnc[3:])
-        if spn is not None:
-            attrs += ' spn=%s' % quoteattr(spn)
+        for name, value in qual:
+            attrs += ' %s=%s' % (name, quoteattr(value))
         out.append('%s<carrier_config %s>' % (indent, attrs))
         for key in sorted(values):
             v = values[key]
