@@ -57,6 +57,9 @@ extern std::vector<std::string> PROPERTY_CUSTOM_FILTER_COEFFS;
 /* Defaults */
 #define AVC_VOLUME_DEFAULT                 -14
 #define HIFI_MODE_DEFAULT                  0
+/* Stage 2 coefficients of the kernel's custom filter 1: an all-zero stage 2 filter outputs silence */
+#define CUSTOM_FILTER_COEFFS_DEFAULT       { 0, 0, 0, 0, 6917, 36010, 117457, 294022, 601886, 1056422, \
+                                             1624172, 2218368, 2720371, 3007535 }
 
 /* Hal Commands */
 #define DAC_COMMAND                         "hifi_dac"

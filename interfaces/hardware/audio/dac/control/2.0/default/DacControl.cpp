@@ -474,7 +474,8 @@ Return<int32_t> DacControl::getCustomFilterSymmetry(void) {
 }
 
 Return<int32_t> DacControl::getCustomFilterCoeff(int32_t coeffIndex) {
-    return property_get_int32(PROPERTY_CUSTOM_FILTER_COEFFS.at(coeffIndex).c_str(), 0);
+    static const int32_t defaults[] = CUSTOM_FILTER_COEFFS_DEFAULT;
+    return property_get_int32(PROPERTY_CUSTOM_FILTER_COEFFS.at(coeffIndex).c_str(), defaults[coeffIndex]);
 }
 
 std::string DacControl::parseUpdatedCustomFilterData() {
@@ -552,8 +553,9 @@ Return<bool> DacControl::resetCustomFilterCoeffs() {
         return false;
     }
 
+    static const int32_t defaults[] = CUSTOM_FILTER_COEFFS_DEFAULT;
     for (int i = 0; i < 14; i++) {
-        rc = property_set(PROPERTY_CUSTOM_FILTER_COEFFS.at(i).c_str(), "0");
+        rc = property_set(PROPERTY_CUSTOM_FILTER_COEFFS.at(i).c_str(), std::to_string(defaults[i]).c_str());
         if(rc) {
             LOG(ERROR) << "DacControl::resetCustomFilterCoeff: failed to set property " << PROPERTY_CUSTOM_FILTER_COEFFS.at(i) << " with error " << rc;
             return false;
