@@ -100,19 +100,32 @@ Stock LG does two things, and the device tree must reproduce both:
    and `.dig`, over `mcfg_sw/mbn_sw.txt` in `/data/vendor/modem_config`. The
    choice depends on the product name and SKU carrier (bootloader:
    `ro.boot.vendor.lge.product.name`, `ro.boot.vendor.lge.sku_carrier`) and
-   on `ro.vendor.lge.build.target_operator/country`. The modem reads that
-   folder through the RFS link `/vendor/rfs/msm/mpss/readonly/modem_config`,
-   as the `vendor_rfs` user in the `system` group, so the folder belongs to
-   `system`.
-2. The LG RIL makes sure an MBN from that list is active. The AOSP RIL does
-   not. On boot, `pdc/lge_ims_pdc ensure` (service `vendor.lge_ims_pdc`)
-   activates the listed MBN when the modem has no active software config and
-   the list names exactly one MBN that is loaded in the modem. It matches
-   description and version from the MBN's `MCFG_TRL` trailer. It never
-   changes an active config.
+   on the SKU's target operator and country. Stock reads those from the
+   customization in the OP partition (`OP/<cust>/cust.prop`, customizations
+   listed in `cust_path_mapping.cfg`). The device tree mounts the OP
+   partition read-only at `/mnt/vendor/op_[ab]`; only the slot stock ran from
+   has a file system. If its customizations lead to different lists, no list
+   is used. Without the OP partition, `ro.vendor.lge.build.target_*` is used.
+   The modem reads the folder through the RFS link
+   `/vendor/rfs/msm/mpss/readonly/modem_config`, as the `vendor_rfs` user in
+   the `system` group, so the folder belongs to `system`.
+2. The LG RIL keeps the MBN from that list that fits the SIM active. The AOSP
+   RIL does not. `pdc/lge_ims_pdc ensure` (service `vendor.lge_ims_pdc`, run
+   at boot and when `gsm.sim.operator.numeric` changes) does it:
+   - Each MBN's `MCFG_TRL` trailer lists the SIMs it is for: ICCID prefixes
+     (type 4) and MCC/MNC pairs (type 6); flag 1 marks the list's default
+     (ROW) MBN.
+   - It picks the longest ICCID prefix match (ICCID read with QMI UIM), then
+     an MCC/MNC match, then the default MBN.
+   - It loads the MBN into the modem if needed, and activates it. The modem
+     restarts.
+   - It never replaces an active config that is not in the list. Without SIM
+     data it only fills an empty selection, with the default MBN.
 
-   Not done: lists with several MBNs (KR and NA SKUs), where LG picks per
-   SIM, and loading an MBN that is not in the modem (wiped modem EFS).
+   `ims/pdc/test_choose.sh` checks the choice against a stock G7 firmware.
+
+   Not done: per-slot MBNs on dual-SIM SKUs (slot 1 only), and the NT code
+   that picks one customization on SKUs with several.
 
 Manual use, as root:
 
@@ -120,6 +133,8 @@ Manual use, as root:
 lge_ims_pdc                    # active and loaded software configs
 lge_ims_pdc activate <id>      # activate a loaded config
 lge_ims_pdc deactivate         # deactivate the active config
+lge_ims_pdc load <mbn>         # load an MBN, not activated
+lge_ims_pdc delete <id>        # delete an inactive config
 ```
 
 Back up `modemst1`, `modemst2`, `fsg` and `fsc` first. Activation and

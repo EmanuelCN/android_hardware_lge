@@ -8,3 +8,6 @@ allow lge_ims_pdc self:qipcrtr_socket create_socket_perms_no_ioctl;
 
 # LG's MBN list and MBNs
 r_dir_file(lge_ims_pdc, vendor_mbn_data_file)
+
+# SIM MCC/MNC
+get_prop(lge_ims_pdc, telephony_status_prop)

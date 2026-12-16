@@ -1,5 +1,6 @@
-# Activate LG's modem config for the SKU when the modem has none active.
-# init.qcom.sh sets the property after it installs LG's MBN list.
+# Keep LG's modem config (MBN) for the SKU and SIM active. init.qcom.sh sets
+# ro.vendor.ril.mbn_copy_completed after it installs LG's MBN list; telephony
+# sets gsm.sim.operator.numeric when a SIM is loaded or changed.
 service vendor.lge_ims_pdc /vendor/bin/lge_ims_pdc ensure /data/vendor/modem_config/mcfg_sw/mbn_sw.txt
     class late_start
     user system
@@ -8,4 +9,7 @@ service vendor.lge_ims_pdc /vendor/bin/lge_ims_pdc ensure /data/vendor/modem_con
     oneshot
 
 on property:ro.vendor.ril.mbn_copy_completed=1
+    start vendor.lge_ims_pdc
+
+on property:ro.vendor.ril.mbn_copy_completed=1 && property:gsm.sim.operator.numeric=*
     start vendor.lge_ims_pdc
