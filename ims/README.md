@@ -85,3 +85,32 @@ the standard IMS APN that way.
 LG's OP `apns.xml` has `ims` APNs for 48 networks that LineageOS's
 `vendor/apn` lacks. TelephonyProvider picks one APN file and does not merge
 files, so the fix belongs upstream in `vendor/apn`, not in a device tree.
+
+## Modem config (MBN)
+
+The QTI modem IMS core only runs when a software MBN that enables it is
+active. Stock LG `qcrild` selects and activates one at boot
+(`qmi_ril_mbn_update_with_ntcode`, table `mcfg_sw/dig_lge/<model>_<region>.txt`;
+the G7 EU build maps to `global/row/commerci`). The QTI `qcrild` that
+LineageOS ships does not have this code. On a G710EM, the LG ROW MBN was
+loaded in the modem but none was active, so the modem published no QMI IMS
+services (`qrtr-lookup`: no 18 IMS settings, 33 IMS application). qcrild then
+failed every IMS request (`qmi_client_imss_send_async ... -5`).
+
+Check and fix it with `pdc/lge_ims_pdc`, run as root:
+
+```
+P=$(qrtr-lookup | awk '$1==36 && $4==0 {print $5; exit}')
+lge_ims_pdc 0 $P                      # read only: active, loaded configs
+lge_ims_pdc 0 $P activate <id>        # id of the loaded config from the
+                                      # LG table for this model and region
+```
+
+Back up `modemst1`, `modemst2`, `fsg` and `fsc` first. Activation restarts
+the modem once. The selection is stored in modem EFS, so it survives reboots
+and ROM flashes. Activate only the config that LG's own table selects for
+the device. After activation, `qrtr-lookup` lists services 18 and 33, and IMS
+registers by itself over LTE.
+
+Not done: automatic selection at boot. A device whose EFS lost the
+selection, or whose MBN is not loaded, needs this step by hand.

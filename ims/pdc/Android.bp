@@ -1,0 +1,8 @@
+// Manual tool, not installed by default: add lge_ims_pdc to PRODUCT_PACKAGES
+// of an eng/userdebug build, or push it, and run it as root.
+cc_binary {
+    name: "lge_ims_pdc",
+    srcs: ["lge_ims_pdc.c"],
+    vendor: true,
+    cflags: ["-Wall", "-Werror"],
+}
