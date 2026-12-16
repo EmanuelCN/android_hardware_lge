@@ -127,6 +127,17 @@ Stock LG does two things, and the device tree must reproduce both:
    Not done: per-slot MBNs on dual-SIM SKUs (slot 1 only), and the NT code
    that picks one customization on SKUs with several.
 
+   Switching between MBNs does not undo the old one: EFS files that only the
+   old MBN writes stay. One example is a carrier policyman policy
+   (`/policyman/*.xml`). On a G7 EU (G710EM), activating ROW_TMO and then
+   going back to ROW_Commercial left the modem in power save on every RAT:
+   no service, emergency calls included. Only erasing modemst1/modemst2, so
+   that the modem rebuilt its EFS from fsg, fixed it. The LG RIL switches
+   MBNs the same way, but switching on KR/NA SKUs is untested here. Never
+   activate an MBN from another SKU's list to test: use `choose`, `load`
+   and `delete`. Never write an old modemst backup back: the EFS carries a
+   sync counter, and the modem crash-loops on older copies.
+
 Manual use, as root:
 
 ```
