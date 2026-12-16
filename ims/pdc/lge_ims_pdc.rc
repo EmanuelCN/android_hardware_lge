@@ -1,0 +1,11 @@
+# Activate LG's modem config for the SKU when the modem has none active.
+# init.qcom.sh sets the property after it installs LG's MBN list.
+service vendor.lge_ims_pdc /vendor/bin/lge_ims_pdc ensure /data/vendor/modem_config/mcfg_sw/mbn_sw.txt
+    class late_start
+    user system
+    group system
+    disabled
+    oneshot
+
+on property:ro.vendor.ril.mbn_copy_completed=1
+    start vendor.lge_ims_pdc

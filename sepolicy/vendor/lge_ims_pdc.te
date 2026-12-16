@@ -1,0 +1,10 @@
+type lge_ims_pdc, domain;
+type lge_ims_pdc_exec, exec_type, vendor_file_type, file_type;
+
+init_daemon_domain(lge_ims_pdc)
+
+# QMI PDC client over QRTR
+allow lge_ims_pdc self:qipcrtr_socket create_socket_perms_no_ioctl;
+
+# LG's MBN list and MBNs
+r_dir_file(lge_ims_pdc, vendor_mbn_data_file)

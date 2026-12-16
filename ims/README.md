@@ -89,28 +89,38 @@ files, so the fix belongs upstream in `vendor/apn`, not in a device tree.
 ## Modem config (MBN)
 
 The QTI modem IMS core only runs when a software MBN that enables it is
-active. Stock LG `qcrild` selects and activates one at boot
-(`qmi_ril_mbn_update_with_ntcode`, table `mcfg_sw/dig_lge/<model>_<region>.txt`;
-the G7 EU build maps to `global/row/commerci`). The QTI `qcrild` that
-LineageOS ships does not have this code. On a G710EM, the LG ROW MBN was
-loaded in the modem but none was active, so the modem published no QMI IMS
-services (`qrtr-lookup`: no 18 IMS settings, 33 IMS application). qcrild then
-failed every IMS request (`qmi_client_imss_send_async ... -5`).
+active. On a G710EM, the LG ROW MBN was loaded in the modem but none was
+active, so the modem published no QMI IMS services (`qrtr-lookup`: no 18 IMS
+settings, 33 IMS application). qcrild then failed every IMS request
+(`qmi_client_imss_send_async ... -5`).
 
-Check and fix it with `pdc/lge_ims_pdc`, run as root:
+Stock LG does two things, and the device tree must reproduce both:
+
+1. `init.qcom.sh` copies the MBN list for the SKU, `mcfg_sw/dig_lge/<list>.txt`
+   and `.dig`, over `mcfg_sw/mbn_sw.txt` in `/data/vendor/modem_config`. The
+   choice depends on the product name and SKU carrier (bootloader:
+   `ro.boot.vendor.lge.product.name`, `ro.boot.vendor.lge.sku_carrier`) and
+   on `ro.vendor.lge.build.target_operator/country`. The modem reads that
+   folder through the RFS link `/vendor/rfs/msm/mpss/readonly/modem_config`,
+   as the `vendor_rfs` user in the `system` group, so the folder belongs to
+   `system`.
+2. The LG RIL makes sure an MBN from that list is active. The AOSP RIL does
+   not. On boot, `pdc/lge_ims_pdc ensure` (service `vendor.lge_ims_pdc`)
+   activates the listed MBN when the modem has no active software config and
+   the list names exactly one MBN that is loaded in the modem. It matches
+   description and version from the MBN's `MCFG_TRL` trailer. It never
+   changes an active config.
+
+   Not done: lists with several MBNs (KR and NA SKUs), where LG picks per
+   SIM, and loading an MBN that is not in the modem (wiped modem EFS).
+
+Manual use, as root:
 
 ```
-P=$(qrtr-lookup | awk '$1==36 && $4==0 {print $5; exit}')
-lge_ims_pdc 0 $P                      # read only: active, loaded configs
-lge_ims_pdc 0 $P activate <id>        # id of the loaded config from the
-                                      # LG table for this model and region
+lge_ims_pdc                    # active and loaded software configs
+lge_ims_pdc activate <id>      # activate a loaded config
+lge_ims_pdc deactivate         # deactivate the active config
 ```
 
-Back up `modemst1`, `modemst2`, `fsg` and `fsc` first. Activation restarts
-the modem once. The selection is stored in modem EFS, so it survives reboots
-and ROM flashes. Activate only the config that LG's own table selects for
-the device. After activation, `qrtr-lookup` lists services 18 and 33, and IMS
-registers by itself over LTE.
-
-Not done: automatic selection at boot. A device whose EFS lost the
-selection, or whose MBN is not loaded, needs this step by hand.
+Back up `modemst1`, `modemst2`, `fsg` and `fsc` first. Activation and
+deactivation restart the modem. The selection is stored in modem EFS.
